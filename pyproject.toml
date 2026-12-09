@@ -1,0 +1,24 @@
+# AI install hint: choose deps by OS/env + needed ui/bot. do NOT install all.
+# minimal core first; missing packages can be installed on demand.
+
+[project]
+name = "genericagent"
+version = "0.1.0"
+description = "Minimalist self-evolving autonomous agent framework"
+readme = "README.md"
+authors = [
+    { name = "feifeigd", email = "feifeigd@21cn.com" }
+]
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    "psutil>=7.2.2",
+    "pyside6>=6.12.1",
+]
+
+[project.scripts]
+ga = "ga_cli.cli:main"
+# genericagent = "genericagent:main"
+
+[build-system]
+requires = ["uv_build>=0.12.9,<0.13.0"]
+build-backend = "uv_build"

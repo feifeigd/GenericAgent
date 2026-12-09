@@ -50,7 +50,7 @@ COMMANDS = {
     'cli': {
         'help': '启动 CLI 对话(agentmain)',
         'desc': '启动命令行交互对话模式，更轻量的使用方式',
-        'cmd': [sys.executable, "{PROJECT_DIR}/agentmain.py"],
+        'cmd': [sys.executable, "{PROJECT_DIR}/src/agentmain.py"],
     },
     'configure': {
         'help': '运行初始配置向导(configure_mykey.py)',
@@ -79,7 +79,7 @@ COMMANDS = {
         'cmd': None,
         'internal': True,
     },
-    
+
     'status': {
         'help': '检查运行状态',
         'desc': '检查当前是否已有 GenericAgent 进程在运行',
