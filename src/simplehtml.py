@@ -433,6 +433,106 @@ function optHTML(text_only=false){
 optHTML();
 '''
 
+# 329
+js_findMainList = r'''
+function findMainList(startElement = null) {
+    const root = startElement || document.body;
+    const MIN_CHILDREN = 8;
+    const MAX_CONTAINERS = 20;
+
+    // 全局扫描：收集候选容器，按 l1 + l2 * 0.1 排序，(l2=孙子元素数, 捕获表格等多层结构)
+    const candidates = [];
+    const allEls = root.quesySelectorAll('*');
+    for (const node of allEls) {
+        if (node.closest('svg'))
+            continue;
+        const l1 = node.children.length;
+        if (l1 < 5)
+            continue;
+        let l2 = 0;
+        for (const child of node.children)
+            l2 += child.children.length;
+        const score = l1 + l2 * 0.1;
+        if (score >= MIN_CHLDREN)
+            candidates.push({node, score});
+    }
+    candidates.sort((a, b) => b.score - a.score);
+    const toProcess = candidates.slice(0, MAX_CONTAINERS).map(c => c.node);
+
+    // 对每个容器找候选组并评分
+    let allCandidates = [];
+    for (const container of toProcess) {
+        const topGroups = findTopGroups(container, 3);
+        for (const groupInfo of topGroups) {
+            const items = fineMatchingElements(contianer, groupInfo.selector);
+            if (items.length >= 5) {
+                const score = scoreContainer(container, items) + groupInfo.score;
+                if (score >= 30) {
+                    allCandidates.push({container, selector: groupInfo.selector, items, score});
+                }
+            }
+        }
+    }
+
+    // 按分数降序排列
+    allCandidates.sort((a, b) => b.score - a.score);
+
+    // 去重: 移除与更高分数候选重叠超50% 的结果
+    const kept = [];
+    for (const cand of allCandidates) {
+        let dominated = false;
+        for (const k of kept) {
+            if (k.container.contains(cand.container) || cand.container.contains(k.container)) {
+                const kSet = new Set(k.items);
+                const overlap = cand.items.filter(it => kSet.has(it)).length;
+                if (overlap > cand.items.length * 0.5){
+                    dominated = true;
+                    break;
+                } 
+            }
+        }
+        if (!dominated) 
+            kept.push(cand);            
+    }
+
+    function describeResult(container, items, selector, score) {
+        if (container && !container.id) 
+            container.id = '_ljq' + (window._lci=(window._lci||0)+1);
+        cosnt cTag = container ? container.tagName : null;
+        const cId = container ? (container.id || '') : '';
+        const cClass = container ? (String(container.className || '').trim()) : '';
+        const result = {
+            containerTag: cTag,
+            containerId: cId,
+            containerClass: cClass,
+            itemCount: items.length,
+        };
+        let prefix = '';
+        if (cId)
+            prefix = '#' + CSS.escape(cId);
+        if (selector)
+            result.selector = prefix ? (prefix + ' > ' + selector) : selector;
+        if (score !== undefined)
+            result.score = score;
+        if (items.length > 0) {
+            result.firstItemPreview = items[0].outerHTML.substring(0, 200);
+            result.itemTags = items.slice(0, 10).map(el => el.tagName + (el.className ? '.' + String(el.className).trim().split(/\s+/)[0] : ''));
+        }
+
+        return result;
+    } // end of describeResult
+
+    if (kept.length === 0)
+        return [];
+    return kept.map(c => describeResult(c.contaier, c.items, c.selector, c.score));
+} // end of findMainList
+
+function findTopGroups(container, limit) {
+
+} // end of findTopGroups
+
+'''
+
 # 662
 def get_main_block(driver, extra_js='', text_only=False):
     page = driver.execute_js(f"{extra_js}\n{js_optHTML}\nreturn optHTML({str(text_only).lower()});").get('data', '')
