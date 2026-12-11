@@ -528,7 +528,114 @@ function findMainList(startElement = null) {
 } // end of findMainList
 
 function findTopGroups(container, limit) {
+    const children = Array.from(container.children).filter(c => !c.closest('svg'));
+    const totalChildren = children.length;
+    if (totalChildren < 3)
+        return [];
+    const minGroupSize = Math.max(3, Math.floor(totalChildren * 0.2));
+    const groups = [];
 
+    // 统计标签和类名
+    const tagFreq = {}, classFreq = {}, tagMap = {}, classMap = {};
+    children.forEach(child => {
+        // 统计标签
+        const tag = child.tagName.toLowerCase();
+        if (tag === 'td')
+            return;
+        tagFreq[tag] = (tagFreq[tag] || 0) + 1;
+        if (!tagMap[tag])
+            tagMap[tag] = [];
+        tagMap[tag].push(child);
+
+        // 统计类名
+        if (child.className) {
+            child.className.trim().split(/\s+/).forEach(cls => {
+                if (cls) {
+                    classFreq[cls] = (classFreq[cls] || 0) + 1;
+                    if (!classMap[cls])
+                        classMap[cls] = [];
+                    classMap[cls].push(child);
+                }
+            });
+        }
+    });
+
+    // 评分函数
+    const scoreGroup = (selector, elements) => {
+        const coverage = elements.length / totalChildren;
+        let specificity = selector.startsWith('.') 
+            ? (0.6 + (selector.match(/\./g).length - 1) * 0.1) // 类选择器
+            : (selector.includes('.')
+                ? (0.7 + (selector.match(/\./g).length) * 0.1) // 标签 + 类
+                : 0.3); // 纯标签
+        return (coverage * 0.5) + (specificity * 0.5);
+    };
+
+    // 添加标签组
+    Object.keys(tagFreq).forEach(tag => {
+        if (tag !== 'div' && tagFreq[tag] >= minGroupSize) {
+            groups.push({
+                selector: tag,
+                elements: tagMap[tag],
+                score: scoreGroup(tag, tagMap[tag]) - 0.5,
+            });
+        }
+    });
+
+    // 添加类组
+    Object.keys(classFreq).forEach(cls => {
+        if (classFreq[cls] >= minGroupSize) {
+            const selector = '.' + CSS.escape(cls);
+            groups.push({
+                selector,
+                elements: classMap[cls],
+                score: scoreGroup(selector, classMap[cls]),
+            });
+        }
+    });
+
+    // 添加标签+类组合
+    const topTags = Object.keys(tagFreq).filter(t => tagFreq[t] >= minGroupSize).slice(0, 3);
+    const topClasses = Object.keys(classFreq).filter(c => classFreq[c] >= minGroupSize).sort((a, b) => classFreq[b] - classFreq[a]).slice(0, 3);
+
+    // 标签+类
+    topTags.forEach(tag => {
+        topClasses.forEach(cls => {
+            const elements = children.filter(el => el.tagName.toLowerCase() === tag && el.className && el.className.split(/\s+/).includes(cls));
+            if (elements.length >= minGroupSize) {
+                const selector = tag + '.' + CSS.escape(cls);
+                groups.push({
+                    selector,
+                    elements,
+                    score: scoreGroup(selector, elements),
+                });
+            }
+        });
+    });
+
+    // 多类组合
+    for (let i = 0; i < topClasses.length; ++i) {
+        for (let j = i + 1; j < topClasses.length; ++j) {
+            const elements = children.filter(el => {
+                if (!el.className)
+                    return false;
+                classes = el.className.split(/\s+/);
+                return classes.includes(topClasses[i]) && classes.includes(topClasses[j]);
+            });
+
+            if (elements.length >= minGroupSize) {
+                const selector = '.' + CSS.escape(topClasses[i]) + '.' + CSS.escape(topClasses[j]);
+                groups.push({
+                    selector, 
+                    elements,
+                    score: scoreGroup(selector, elements),
+                });
+            }
+        }
+    }
+
+    // 返回得分最高的N个组
+    return groups.sort((a, b) => b.score - a.score).slice(0, limit);
 } // end of findTopGroups
 
 function findMatchingElements(container, selector) {
@@ -687,6 +794,61 @@ def optimize_html_for_tokens(html: str | BeautifulSoup): # type: ignore
                 elif not attr.startswith('data-'):
                     tag.attrs.pop(attr, None)
     return soup
+
+# 622
+temp_monitor_js = '''
+function startStrMonitor(interval) {
+    if (window._tm && window._tm.id)
+        clearInterval(window._tm.id);
+    window._tm = {
+        extract: () => {
+            const texts = new Set(), walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+            let node, t, s;
+            while (node = walker.nextNode()) {
+                ((t = node.textContent.trim()) && t.length > 10 && !(s = t.substring(0, 20)).includes('_')) && texts.add(s);
+            }
+            return texts;
+        },
+    };
+
+    window._tm.init = window._tm.extract();
+    window._tm.all = new Set();
+    window._tm.id = setInterval(() => window._tm.extract().forEach(t => window._tm.all.add(t)), interval);
+}
+startStrMonitor(450);
+'''
+def start_temp_monitor(driver):
+    try:
+        driver.execute_js(temp_monitor_js)
+    except:
+        pass
+
+# 640
+def get_temp_texts(driver):
+    js = '''
+function stopStrMonitor() {
+    if (!window._tm)
+        return [];
+    clearInterval(window._tm.id);
+    const final = window._tm.extract();
+    const newlySeen = [...window._tm.all].filter(t => !window._tm.init.has(t));
+    let result;
+    if (newlySeen.length < 8) {
+        result = newlySeen;
+    } else {
+        result = newlySeen.filter(t => !final.has(t));
+    }
+
+    delete window._tm;
+    return result;
+}
+stopStrMonitor();
+'''
+    try:
+        return list(set(driver.execute_js(js).get('data', [])))
+    except Exception as e:
+        print(e)
+        return []
 
 # 662
 def get_main_block(driver, extra_js='', text_only=False):
