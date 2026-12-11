@@ -531,7 +531,162 @@ function findTopGroups(container, limit) {
 
 } // end of findTopGroups
 
+function findMatchingElements(container, selector) {
+    try {
+        return Array.from(container.querySelectorAll(selector));
+    } catch(e) {
+        // 处理无效选择器
+        console.error('Invalid selector: ', selector, e);
+        return [];
+    }
+} // end of findMatchingElements
+
+function scoreContainer(container, items) {
+    if (!container || items.length < 3)
+        return;
+    // 1. 计算基础面积数据
+    const containerRect = container.getBoundingClientRect();
+    const containerArea = containerRect.width * containerRect.height;
+    if (containerArea < 10000)
+        return 0; // 容器太小
+    
+    // 2. 收集列表项面积数据
+    const itemAreas = [];
+    let totalItemArea = 0;
+    let visibleItems = 0;
+
+    items.forEach(item => {
+        const rect = item.getBoundingClientRect();
+        const area = rect.width * rect.height;
+        if (area > 0) {
+            totalItemArea += area;
+            itemAreas.push(area);
+            ++visibleItems;
+        }
+    });
+    // 如果可见项太少，返回低分
+    if (visibleItems < 3)
+        return 0;
+    // 防止异常值：确保面积不超过容器
+    totalItemArea = Math.min(totalItemArea, containerArea * 0.98);
+    const areaRatio = totalItemArea / containerArea;
+    // 3. 计算各项评分 - 使用线性插值而非阶梯
+    // 面积比评分 - 最多40分, 连续曲线
+    // 使用 sigmoid 函数让评分更平滑
+    const areaScore = 40 / (1 + Math.exp(-12 * (areaRatio - 0.4)));
+
+    // 均匀性评分 - 最多20分,连续曲线
+    let uniformityScore = 0;
+    if (itemAreas.length >= 3) {
+        const mean = itemAreas.reduce((sum, area) => sum + area, 0) / itemAreas.length;
+        const variance = itemAreas.reduce((sum, area) => sum + Math.pow(area - mean, 2), 0) / itemAreas.length;
+        const cv = mean > 0 ? Math.sqrt(variance) / mean : 1;
+        // 指数衰减函数, cv 越小分数越高
+        uniformityScore = 20 * Math.exp(-2.5 * cv);
+    }
+
+    const baseScore = Math.log2(visibleItems) * 5 + Math.floor(visibleItems / 5) * 0.25;
+    const rawCountScore = Math.min(40, baseScore);
+    const countScore = rawCountScore * Math.max(0.1, uniformityScore / 20);
+
+    // 容器尺寸评分 - 最多15 分，连续曲线
+    const viewportArea = window.innerWidth * window.innerHeight;
+    const containerViewportRatio = containerArea / viewportArea;
+    const sizeScore = 2 * (1 - 1/(1 + Math.exp(-10 * (containerViewRatio - 0.25))));
+
+    let layoutScore = 0;
+    if (items.length >= 3) {
+        // 坐标分组并计算行列数
+        const uniqueRows = new Set(items.map(item => Math.round(item.getBoundingClientRect().top / 5) * 5)).size;
+        const uniqueCols = new Set(items.map(item => Math.round(item.getBoundingClientRect().left / 5) * 5)).size;
+        // 如果是单行或单列，直接给满分；否则评估网格质量
+        if (uniqueRows === 1 || uniqueCols === 1) {
+            layoutScore = 20;
+        } else {
+            const coverage = Math.min(1, items.length / (uniqueRows * uniqueCols));
+            const efficiency = Math.max(0, 1 - (uniqueRows + uniqueCols) / (2 * items.length));
+            layoutScore = 20 * (0.7 * coverage + 0.3 * efficiency);
+        }
+    }
+
+    // 总分 - 仍然保持100分左右的总分
+    const totalScore = countScore + areaScore + uniformityScore + layoutScore + sizeScore;
+
+    if (totalScore > 100) {
+        console.log(container, {
+            total: totalScore.toFixed(2),
+            count: countScore.toFixed(2),
+            areaRatio: areaRatio.toFixed(2),
+            uniformity: uniformityScore.toFixed(2),
+            size: sizeScore.toFixed(2),
+            layout: layoutScore.toFixed(2),
+        });
+    }
+
+    return totalScore;
+} // end of scoreContainer
+
 '''
+
+# 596
+def optimize_html_for_tokens(html: str | BeautifulSoup): # type: ignore
+    if type(html) is str:
+        soup = BeautifulSoup(html, 'html.parser'); # type: ignore
+    else:
+        soup = html
+
+    for svg in soup.find_all('svg'):
+        svg.clear()
+        svg.attrs = {}
+
+    [tag.attrs.pop('style', None) for tag in soup.find_all(True)]
+    for tag in soup.find_all(True):
+        if tag.has_attr('src'):
+            if tag['src'].startswith('data:'):
+                tag['src'] = '__img__'
+            elif len(tag['src']) > 30:                
+                tag['src'] = '__url__'
+        if tag.has_attr('href') and len(tag['href']) > 30:
+            tag['href'] = '__link__'
+        if tag.has_attr('action') and len(tag['action']) > 30:
+            tag['action'] = '__url__'
+        for a in('value', 'title', 'alt'):
+            if tag.has_attr(a) and isinstance(tag[a], str) and len(tag[a]) > 100:
+                tag[a] = tag[a][:50] + ' ... '
+        for attr in list(tag.attrs.keys()):
+            if attr not in ['action',
+                            'alt', 
+                            'aria-expanded',
+                            'aria-hidden',
+                            'checked',
+                            'class', 
+                            'clospan',
+                            'contenteditable',
+                            'disabled',
+                            'for',
+                            'href', 
+                            'id', 
+                            'method', 
+                            'multiple',
+                            'name', 
+                            'placeholder',
+                            'target',
+                            'readonly',
+                            'required',
+                            'role',
+                            'rowspan',
+                            'selected',                            
+                            'src',
+                            'title',
+                            'type',
+                            'value', ]:
+                if attr.startswith('data-v'):
+                    tag.attrs.pop(attr, None)
+                elif attr.startswith('data-') and isinstance(tag[attr], str) and len(tag[attr]) > 20:
+                    tag[attr] = '__data__'
+                elif not attr.startswith('data-'):
+                    tag.attrs.pop(attr, None)
+    return soup
 
 # 662
 def get_main_block(driver, extra_js='', text_only=False):
